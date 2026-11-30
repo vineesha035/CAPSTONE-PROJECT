@@ -1,0 +1,11 @@
+,,brightness,brightness,contrast,contrast
+,,mean,std,mean,std
+split,condition,,,,
+train,sunny,119.58,5.52,42.16,5.87
+train,cloudy,117.42,5.01,40.25,5.2
+train,rainy,119.38,5.27,42.88,8.48
+train,night,92.91,15.83,39.56,6.83
+test,sunny,120.5,7.38,55.29,9.08
+test,cloudy,120.83,7.81,37.44,10.49
+test,rainy,118.85,6.66,48.09,6.99
+test,night,89.68,7.61,46.1,5.46

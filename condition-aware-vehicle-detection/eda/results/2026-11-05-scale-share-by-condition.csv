@@ -1,0 +1,9 @@
+split,condition,small,medium,large
+train,sunny,53.71,40.37,5.92
+train,cloudy,38.42,54.26,7.33
+train,rainy,12.58,74.65,12.78
+train,night,29.17,61.6,9.23
+test,sunny,32.74,61.8,5.47
+test,cloudy,38.31,58.21,3.48
+test,rainy,30.39,56.28,13.34
+test,night,16.95,67.39,15.66

@@ -1,0 +1,5 @@
+condition,Baseline 640,Proposed 640,Baseline 960,Proposed 960
+sunny,30.9,24.0,24.2,22.2
+cloudy,34.7,31.4,26.5,24.3
+rainy,61.9,54.5,52.9,49.0
+night,66.2,60.2,59.9,56.7

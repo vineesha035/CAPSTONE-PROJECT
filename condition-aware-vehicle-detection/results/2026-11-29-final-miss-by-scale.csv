@@ -1,0 +1,13 @@
+condition,scale,missed: YOLO26 baseline,missed: Report III proposed,missed: Final (V2)
+cloudy,large,35.2,30.3,33.4
+cloudy,medium,9.1,9.4,7.7
+cloudy,small,33.7,30.9,26.9
+night,large,12.1,13.0,12.3
+night,medium,31.5,29.2,31.9
+night,small,65.9,59.6,65.0
+rainy,large,39.2,33.2,24.7
+rainy,medium,24.4,23.1,25.3
+rainy,small,61.6,54.5,55.2
+sunny,large,18.7,15.7,10.4
+sunny,medium,8.8,9.2,8.2
+sunny,small,30.2,22.9,22.1

@@ -1,0 +1,6 @@
+Subset,Videos,Frames,Vehicle boxes,AP (IoU 0.7)
+Overall,40,56340,598353,78.9
+Sunny,8,12130,71732,89.41
+Cloudy,11,12825,187075,80.57
+Rainy,9,12900,191420,70.13
+Night,12,18485,148126,76.35

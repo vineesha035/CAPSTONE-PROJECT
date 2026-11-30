@@ -1,0 +1,6 @@
+,YOLOv3 [1],YOLO26 baseline,Original method (Proposed Stage 2),Difference vs baseline
+Overall,76.17,78.9,79.94,1.04
+Sunny,87.88,89.41,89.51,0.1
+Cloudy,81.16,80.57,86.87,6.3
+Rainy,65.04,70.13,70.81,0.68
+Night,78.94,76.35,76.44,0.09

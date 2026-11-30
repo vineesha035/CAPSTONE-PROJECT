@@ -1,0 +1,11 @@
+,,YOLO26 baseline,Report III proposed,Final (V2)
+Overall,11-point AP,78.9,79.94,79.44
+Overall,All-point AP,80.88,81.97,80.73
+Sunny,11-point AP,89.41,89.51,89.69
+Sunny,All-point AP,91.19,91.21,91.36
+Cloudy,11-point AP,80.57,86.87,87.79
+Cloudy,All-point AP,87.0,88.62,88.89
+Rainy,11-point AP,70.13,70.81,70.34
+Rainy,All-point AP,73.5,75.08,73.49
+Night,11-point AP,76.35,76.44,70.84
+Night,All-point AP,77.38,77.65,74.02
