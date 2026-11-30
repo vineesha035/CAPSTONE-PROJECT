@@ -1,0 +1,9 @@
+split,condition,median_size,p10_size,p90_size,median_aspect
+train,sunny,47.45,26.44,122.12,1.15
+train,cloudy,62.2,31.03,135.23,1.37
+train,rainy,82.37,47.52,165.87,1.69
+train,night,65.2,35.1,146.45,1.55
+test,sunny,64.27,36.88,137.61,1.31
+test,cloudy,59.11,34.54,119.53,1.43
+test,rainy,65.9,37.04,160.2,1.99
+test,night,75.6,46.27,168.9,1.78

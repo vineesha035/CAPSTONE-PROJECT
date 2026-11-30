@@ -1,0 +1,8 @@
+,videos,videos,frames,frames,boxes,boxes,frames_share_%,frames_share_%
+split,test,train,test,train,test,train,train,test
+condition,,,,,,,,
+sunny,8,15,12130,13751,71732,123433,16.4,21.5
+cloudy,11,19,12825,32205,187075,232214,38.4,22.8
+rainy,9,10,12900,13780,191420,98642,16.4,22.9
+night,12,16,18485,24055,148126,97786,28.7,32.8
+total,40,60,56340,83791,598353,552075,,

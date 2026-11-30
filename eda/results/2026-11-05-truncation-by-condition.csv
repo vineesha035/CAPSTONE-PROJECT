@@ -1,0 +1,9 @@
+split,condition,truncated_pct,removed_pct
+train,sunny,6.9,1.22
+train,cloudy,11.19,3.65
+train,rainy,17.62,6.44
+train,night,17.25,6.32
+test,sunny,10.77,2.68
+test,cloudy,10.88,3.88
+test,rainy,14.12,6.14
+test,night,16.59,5.17
