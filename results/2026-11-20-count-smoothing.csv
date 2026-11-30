@@ -1,0 +1,8 @@
+,Count MAE,Count MAE,Count MAE,Count MAE,Density accuracy (%),Density accuracy (%),Density accuracy (%),Density accuracy (%)
+Model,Baseline raw,Baseline smoothed,Proposed raw,Proposed smoothed,Baseline raw,Baseline smoothed,Proposed raw,Proposed smoothed
+Condition,,,,,,,,
+Overall,2.51,2.49,2.23,2.21,78.5,79.0,80.9,81.1
+Sunny,0.89,0.87,0.74,0.71,90.0,90.8,91.9,92.5
+Cloudy,2.09,2.06,2.07,2.06,93.4,93.9,93.3,93.7
+Rainy,4.55,4.53,3.86,3.84,78.7,79.3,83.0,83.0
+Night,2.44,2.43,2.18,2.16,60.5,60.7,63.5,63.4

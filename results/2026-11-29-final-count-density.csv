@@ -1,0 +1,8 @@
+,Count MAE,Count MAE,Count MAE,Density accuracy (%),Density accuracy (%),Density accuracy (%)
+Model,Final (V2),Report III proposed,YOLO26 baseline,Final (V2),Report III proposed,YOLO26 baseline
+Condition,,,,,,
+Overall,2.18,2.23,2.51,81.7,80.9,78.5
+Sunny,0.68,0.74,0.89,92.1,91.9,90.0
+Cloudy,1.72,2.07,2.09,94.1,93.3,93.4
+Rainy,3.92,3.86,4.55,85.7,83.0,78.7
+Night,2.27,2.18,2.44,63.5,63.5,60.5

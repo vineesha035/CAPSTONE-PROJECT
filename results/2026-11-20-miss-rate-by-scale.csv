@@ -1,0 +1,13 @@
+condition,scale,missed_Baseline,missed_Proposed
+cloudy,large,35.2,30.3
+cloudy,medium,9.1,9.4
+cloudy,small,33.7,30.9
+night,large,12.1,13.0
+night,medium,31.5,29.2
+night,small,65.9,59.6
+rainy,large,39.2,33.2
+rainy,medium,24.4,23.1
+rainy,small,61.6,54.5
+sunny,large,18.7,15.7
+sunny,medium,8.8,9.2
+sunny,small,30.2,22.9

@@ -1,0 +1,13 @@
+condition,occ_level,missed_Baseline,missed_Proposed
+cloudy,none,18.2,16.6
+cloudy,partial,20.7,20.2
+cloudy,heavy,31.9,33.7
+night,none,30.4,26.5
+night,partial,30.9,31.2
+night,heavy,74.8,75.4
+rainy,none,39.5,34.3
+rainy,partial,31.2,29.6
+rainy,heavy,47.5,46.0
+sunny,none,13.3,11.4
+sunny,partial,17.0,13.5
+sunny,heavy,70.7,67.1

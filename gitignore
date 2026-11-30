@@ -1,0 +1,24 @@
+# Dataset and generated data (too large for GitHub, rebuilt by the notebooks)
+raw/
+yolo/
+yolo_prop/
+yolo_occ/
+yolo_s2/
+*.zip
+*.parquet
+preds/
+
+# Training runs and caches
+runs/
+*.cache
+datasets/
+
+# Credentials
+kaggle.json
+.env
+
+# Python and notebook clutter
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+.DS_Store

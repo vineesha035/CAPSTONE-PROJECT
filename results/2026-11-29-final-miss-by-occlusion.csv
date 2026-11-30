@@ -1,0 +1,13 @@
+condition,occ_level,missed: YOLO26 baseline,missed: Report III proposed,missed: Final (V2)
+cloudy,none,18.2,16.6,14.8
+cloudy,partial,20.7,20.2,17.4
+cloudy,heavy,31.9,33.7,24.5
+night,none,30.4,26.5,29.8
+night,partial,30.9,31.2,32.0
+night,heavy,74.8,75.4,77.7
+rainy,none,39.5,34.3,33.9
+rainy,partial,31.2,29.6,31.0
+rainy,heavy,47.5,46.0,47.4
+sunny,none,13.3,11.4,10.4
+sunny,partial,17.0,13.5,11.7
+sunny,heavy,70.7,67.1,65.9

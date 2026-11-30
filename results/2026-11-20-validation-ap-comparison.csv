@@ -1,0 +1,6 @@
+Subset,Baseline,Proposed Stage 1,Proposed Stage 2
+Overall,90.38,90.21,90.36
+Sunny,89.71,80.23,89.92
+Cloudy,90.47,90.28,90.38
+Rainy,90.9,90.89,90.86
+Night,80.96,81.01,81.07

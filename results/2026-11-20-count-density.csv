@@ -1,0 +1,8 @@
+,Count MAE,Count MAE,Density accuracy (%),Density accuracy (%)
+Model,Baseline,Proposed,Baseline,Proposed
+Condition,,,,
+Overall,2.51,2.23,78.5,80.9
+Sunny,0.89,0.74,90.0,91.9
+Cloudy,2.09,2.07,93.4,93.3
+Rainy,4.55,3.86,78.7,83.0
+Night,2.44,2.18,60.5,63.5

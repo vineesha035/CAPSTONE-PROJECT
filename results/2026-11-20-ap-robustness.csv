@@ -1,0 +1,11 @@
+Condition,Model,Max recall (%),Precision at recall 0.8,Precision at recall 0.9,11-point AP,All-point AP
+Cloudy,Baseline,89.6,94.9,0.0,80.57,87.0
+Cloudy,Proposed,90.1,96.3,62.3,86.87,88.62
+Night,Baseline,81.4,59.9,0.0,76.35,77.38
+Night,Proposed,80.6,54.3,0.0,76.44,77.65
+Overall,Baseline,84.4,80.0,0.0,78.9,80.88
+Overall,Proposed,84.5,87.3,0.0,79.94,81.97
+Rainy,Baseline,78.3,0.0,0.0,70.13,73.5
+Rainy,Proposed,78.9,0.0,0.0,70.81,75.08
+Sunny,Baseline,92.7,97.2,90.0,89.41,91.19
+Sunny,Proposed,92.6,97.1,89.7,89.51,91.21
