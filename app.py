@@ -31,6 +31,66 @@ IMGSZ = 640  # size used for every result in the report
 IMGSZ_FULL = 960  # Experiment 10: the 640-trained models score best when run on full-size images
 ONLY_STD, ONLY_CA, BOTH = (127, 140, 141), (228, 87, 46), (255, 255, 255)  # RGB for the differences view
 
+# What the condition-aware model improves and does not fix, per condition (all from the report's test set)
+EXPLAIN = {
+    "Sunny": dict(
+        better="It misses fewer small, far-away vehicles (22.9% against 30.2%) and its count is a little closer "
+               "to the truth (off by 0.74 vehicles per frame against 0.89).",
+        worse="Overall accuracy is basically the same as the standard model (91.21 against 91.19 AP), and it "
+              "actually lost 5 of the 8 sunny test videos when compared one by one.",
+        why="Sunny scenes are already easy, so there was not much left to fix. The extra zoom-out during training "
+            "is what helps with small vehicles, and that shows up here too."),
+    "Cloudy": dict(
+        better="Accuracy goes up by about 1.6 points (88.62 against 87.00 AP), and it misses fewer small vehicles "
+               "(30.9% against 33.7%).",
+        worse="The count is no better (off by 2.07 vehicles per frame against 2.09). Large buses cut off at the "
+              "edge of the image are still missed by both models.",
+        why="Cloudy roads are crowded and the light is flat, so seeing more varied training images helps. A bus "
+            "that is half out of the picture is a different problem, because the benchmark needs the box to "
+            "match the full vehicle closely."),
+    "Rainy": dict(
+        better="This is where it helps most. The count is off by 3.86 vehicles per frame instead of 4.55, the "
+               "traffic level is right 83.0% of the time instead of 78.7%, and it misses fewer small vehicles "
+               "(54.5% against 61.6%).",
+        worse="Vehicles that are mostly hidden behind others are still missed about half the time by both models "
+              "(46.0% against 47.5%).",
+        why="Rain was rare in the original training data, so the condition-aware model sees rainy scenes more "
+            "than twice as often and practices on fake rain streaks and blur. Heavily hidden vehicles need a "
+            "different fix, since the model cannot find what it cannot see."),
+    "Night": dict(
+        better="It misses fewer small vehicles (59.6% against 65.9%), its count is closer (off by 2.18 vehicles "
+               "per frame against 2.44), and it gets the traffic level right more often (63.5% against 60.5%).",
+        worse="Overall night accuracy barely moves (77.65 against 77.38 AP), night is still the hardest "
+              "condition after rain, and hidden vehicles are missed about 75% of the time by both models.",
+        why="At night most vehicles are just headlights and a dark outline. Darkening daytime images gives the "
+            "model more practice with low light, but it does not recreate headlight glare, which is likely why "
+            "the night gain is smaller than I hoped."),
+    "All": dict(
+        better="Across all 40 test videos it is more accurate (81.97 against 80.88 AP), misses 3 to 7 points "
+               "fewer small vehicles in every condition, and its count is closer (off by 2.23 vehicles per frame "
+               "against 2.51).",
+        worse="It does not fix night, it still mixes up vans and cars, and heavily hidden vehicles are missed by "
+              "both models.",
+        why="The changes target what makes bad-weather scenes hard: rain and night were rare in training, and "
+            "small vehicles were under-represented. Problems that are not about weather, like telling a van "
+            "from a car, need more labeled examples rather than a different way of training."),
+}
+TYPE_NOTE = {
+    frozenset({"Car", "Van"}):
+        "Car or van is the most common mix-up for both models. From a high roadside camera both are boxy shapes "
+        "seen from above, and at night headlight glare hides the outline even more. The condition-aware model "
+        "saw images with vans twice as often during training, to make up for how rare vans are, so it is a bit "
+        "quicker to call a boxy vehicle a van. On the whole test set the two models are about equal on this: "
+        "vans are labeled correctly 63.1% of the time against 63.4%, and cars 92.2% for both.",
+    frozenset({"Car", "Others"}):
+        "\"Others\" is the rarest vehicle type, with only 41 distinct examples in training, so both models are "
+        "unsure about it. The condition-aware model labels \"others\" correctly more often (30.0% against 22.6%), "
+        "but it also calls more of them cars.",
+    frozenset({"Car", "Bus"}):
+        "Buses that are far away or cut off by the edge of the image can look like large cars. On the test set "
+        "the condition-aware model labels buses correctly slightly less often (91.2% against 92.4%).",
+}
+
 # Test-set results per condition (all-point AP, count error, share of small vehicles missed), from the report
 TEST = {
     "Sunny": dict(ap=(91.19, 91.21), err=(0.89, 0.74), small=(30.2, 22.9)),
@@ -139,7 +199,9 @@ def match(std_boxes, ca_boxes, thr=0.5):
         if v < thr:
             break
         if i not in used_s and j not in used_c:
-            used_s.add(i); used_c.add(j); both.append(j)
+            used_s.add(i)
+            used_c.add(j)
+            both.append((i, j))
     only_s = [i for i in range(len(std_boxes)) if i not in used_s]
     only_c = [j for j in range(len(ca_boxes)) if j not in used_c]
     return both, only_s, only_c
@@ -148,7 +210,7 @@ def match(std_boxes, ca_boxes, thr=0.5):
 def draw_differences(img, std_boxes, ca_boxes, both, only_s, only_c):
     out = img.copy()
     thick, fs = style(img)
-    for j in both:
+    for _, j in both:
         cv2.rectangle(out, tuple(ca_boxes[j][:2]), tuple(ca_boxes[j][2:]), BOTH, max(1, thick - 1))
     for i in only_s:
         draw_box(out, std_boxes[i], ONLY_STD, "Standard only", thick + 1, fs)
@@ -226,6 +288,53 @@ def grouped_bars(df, y_title, lower_better=False, domain=None):
 
 
 # ---------- Page: Live Demo ----------
+def explain_panel(res, both, only_s, only_c, key):
+    """Plain-language explanation of this image and of the condition, shown under the side-by-side view."""
+    std_cls, ca_cls = res[STD][1], res[CA][1]
+    swaps = {}
+    for i, j in both:
+        a, b = NAMES[std_cls[i]], NAMES[ca_cls[j]]
+        if a != b:
+            swaps[(a, b)] = swaps.get((a, b), 0) + 1
+
+    here = []
+    if swaps:
+        for (a, b), n in swaps.items():
+            who = "One vehicle" if n == 1 else f"{n} vehicles"
+            here.append(f"{who} is labeled a <b>{a.lower()}</b> by the standard model and a <b>{b.lower()}</b> by "
+                        f"the condition-aware model." if n == 1 else
+                        f"{who} are labeled <b>{a.lower()}s</b> by the standard model and <b>{b.lower()}s</b> by "
+                        "the condition-aware model.")
+            note = TYPE_NOTE.get(frozenset({a, b}))
+            if note and note not in here:
+                here.append(note)
+        here.append("The label does not change the vehicle count or the traffic level, and those are what the "
+                    "condition-aware training was built to improve.")
+    if only_c or only_s:
+        def veh(n):
+            return f"{n} vehicle" if n == 1 else f"{n} vehicles"
+        here.append(f"The condition-aware model found {veh(len(only_c))} that the standard model missed, and the "
+                    f"standard model found {veh(len(only_s))} that the condition-aware model missed.")
+    elif not swaps:
+        here.append("Both models found the same vehicles and gave them the same labels, so on this image they agree "
+                    "completely.")
+    else:
+        here.append("Apart from the labels, both models found exactly the same vehicles here.")
+
+    e = EXPLAIN[key]
+    scene = f"{key.lower()} scenes" if key != "All" else "general"
+    with st.container(border=True):
+        st.markdown("#### Why the results look like this")
+        st.markdown("**In this image**")
+        st.markdown("\n".join(f"- {h}" for h in here), unsafe_allow_html=True)
+        title = f"In {scene}" if key != "All" else "Across the whole test set"
+        st.markdown(f"**{title}, from the test videos**")
+        a, b, c = st.columns(3, gap="medium")
+        a.markdown(f"<div class='label'>What improved</div><p>{e['better']}</p>", unsafe_allow_html=True)
+        b.markdown(f"<div class='label'>What it does not fix yet</div><p>{e['worse']}</p>", unsafe_allow_html=True)
+        c.markdown(f"<div class='label'>Why</div><p>{e['why']}</p>", unsafe_allow_html=True)
+
+
 def demo_page():
     st.title("Every Car Counts, Rain or Shine")
     st.markdown('<p class="muted" style="margin-top:-0.8rem;font-size:1.05rem">Teaching traffic cameras to keep counting in rain, crowds and darkness</p>', unsafe_allow_html=True)
@@ -332,6 +441,7 @@ def demo_page():
         for col, name in zip(pic, MODELS):
             col.markdown(f'<p class="model-head">{name}</p>', unsafe_allow_html=True)
             col.image(drawn[name], width="stretch")
+        explain_panel(res, both, only_s, only_c, key)
 
     # --- counts for each model ---
     res_cols = st.columns(2, gap="large")
