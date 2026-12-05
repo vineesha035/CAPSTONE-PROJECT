@@ -27,6 +27,7 @@ HEX = ["#2ecc71", "#ff9f1c", "#3498db", "#9b59b6"]
 DENSITY = {"Low": "#2ecc71", "Medium": "#f39c12", "High": "#e74c3c"}
 MODEL_COLORS = {"YOLOv3 (published)": "#b0b7c3", STD: "#7f8c8d", CA: "#e4572e"}
 NIGHT_T = 108  # mean-brightness threshold chosen on training frames (97.4% test accuracy)
+IMGSZ = 960  # Experiment 10: models trained at 640 score best when run on full-size 960 images
 EXAMPLES = {n: ROOT / "examples" / f"{n.lower()}.jpg" for n in ["Sunny", "Cloudy", "Rainy", "Night"]}
 CONDS = ["Sunny", "Cloudy", "Rainy", "Night"]
 
@@ -80,7 +81,7 @@ def day_or_night(img):
 
 
 def detect(model, img, conf):
-    r = model.predict(np.ascontiguousarray(img[..., ::-1]), imgsz=640, conf=conf, verbose=False)[0]
+    r = model.predict(np.ascontiguousarray(img[..., ::-1]), imgsz=IMGSZ, conf=conf, verbose=False)[0]
     out, counts = img.copy(), [0, 0, 0, 0]
     scale = max(img.shape[1] / 960, 0.6)
     thick, fs = max(2, int(2 * scale)), 0.5 * scale
