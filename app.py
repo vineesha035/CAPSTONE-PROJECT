@@ -18,8 +18,8 @@ REPO_URL = ""  # paste your GitHub repository link here, e.g. "https://github.co
 
 STD, CA = "Standard model", "Condition-aware model"
 MODELS = {
-    STD: (ROOT / "models" / "baseline.pt", 0.65, "YOLO26, fine-tuned the usual way"),
-    CA: (ROOT / "models" / "proposed.pt", 0.60, "YOLO26, fine-tuned with my condition-aware method"),
+    STD: (ROOT / "models" / "baseline.pt", 0.65, "Trained on the data as it comes, mostly clear-weather cars"),
+    CA: (ROOT / "models" / "proposed.pt", 0.60, "Trained with extra rain, night and small-vehicle practice"),
 }
 NAMES = ["Car", "Bus", "Van", "Others"]
 COLORS = [(46, 204, 113), (255, 159, 28), (52, 152, 219), (155, 89, 182)]  # RGB per type
@@ -27,7 +27,18 @@ HEX = ["#2ecc71", "#ff9f1c", "#3498db", "#9b59b6"]
 DENSITY = {"Low": "#2ecc71", "Medium": "#f39c12", "High": "#e74c3c"}
 MODEL_COLORS = {"YOLOv3 (published)": "#b0b7c3", STD: "#7f8c8d", CA: "#e4572e"}
 NIGHT_T = 108  # mean-brightness threshold chosen on training frames (97.4% test accuracy)
-IMGSZ = 960  # Experiment 10: models trained at 640 score best when run on full-size 960 images
+IMGSZ = 640  # size used for every result in the report
+IMGSZ_FULL = 960  # Experiment 10: the 640-trained models score best when run on full-size images
+ONLY_STD, ONLY_CA, BOTH = (127, 140, 141), (228, 87, 46), (255, 255, 255)  # RGB for the differences view
+
+# Test-set results per condition (all-point AP, count error, share of small vehicles missed), from the report
+TEST = {
+    "Sunny": dict(ap=(91.19, 91.21), err=(0.89, 0.74), small=(30.2, 22.9)),
+    "Cloudy": dict(ap=(87.00, 88.62), err=(2.09, 2.07), small=(33.7, 30.9)),
+    "Rainy": dict(ap=(73.50, 75.08), err=(4.55, 3.86), small=(61.6, 54.5)),
+    "Night": dict(ap=(77.38, 77.65), err=(2.44, 2.18), small=(65.9, 59.6)),
+    "All": dict(ap=(80.88, 81.97), err=(2.51, 2.23), small=None),
+}
 EXAMPLES = {n: ROOT / "examples" / f"{n.lower()}.jpg" for n in ["Sunny", "Cloudy", "Rainy", "Night"]}
 CONDS = ["Sunny", "Cloudy", "Rainy", "Night"]
 
@@ -80,22 +91,106 @@ def day_or_night(img):
     return ("Night" if bright < NIGHT_T else "Daytime"), bright
 
 
-def detect(model, img, conf):
-    r = model.predict(np.ascontiguousarray(img[..., ::-1]), imgsz=IMGSZ, conf=conf, verbose=False)[0]
-    out, counts = img.copy(), [0, 0, 0, 0]
+@st.cache_data(show_spinner=False, max_entries=64)
+def predict(name, img, conf, imgsz):
+    """Boxes (x1, y1, x2, y2), types and confidences found by one model."""
+    r = load_models()[name].predict(np.ascontiguousarray(img[..., ::-1]), imgsz=imgsz, conf=conf, verbose=False)[0]
+    return (r.boxes.xyxy.cpu().numpy().astype(int), r.boxes.cls.cpu().numpy().astype(int),
+            r.boxes.conf.cpu().numpy())
+
+
+def draw_box(out, box, color, text, thick, fs):
+    x1, y1, x2, y2 = box
+    cv2.rectangle(out, (x1, y1), (x2, y2), color, thick)
+    (tw, th), _ = cv2.getTextSize(text, cv2.FONT_HERSHEY_SIMPLEX, fs, 1)
+    ty = max(y1, th + 6)
+    cv2.rectangle(out, (x1, ty - th - 6), (x1 + tw + 6, ty), color, -1)
+    txt_color = (0, 0, 0) if color == BOTH else (255, 255, 255)
+    cv2.putText(out, text, (x1 + 3, ty - 4), cv2.FONT_HERSHEY_SIMPLEX, fs, txt_color, 1, cv2.LINE_AA)
+
+
+def style(img):
     scale = max(img.shape[1] / 960, 0.6)
-    thick, fs = max(2, int(2 * scale)), 0.5 * scale
-    for (x1, y1, x2, y2), k, s in zip(r.boxes.xyxy.cpu().numpy().astype(int),
-                                      r.boxes.cls.cpu().numpy().astype(int),
-                                      r.boxes.conf.cpu().numpy()):
+    return max(2, int(2 * scale)), 0.5 * scale
+
+
+def draw_detections(img, boxes, cls, conf):
+    out, counts = img.copy(), [0, 0, 0, 0]
+    thick, fs = style(img)
+    for b, k, c in zip(boxes, cls, conf):
         counts[k] += 1
-        cv2.rectangle(out, (x1, y1), (x2, y2), COLORS[k], thick)
-        text = f"{NAMES[k]} {s:.2f}"
-        (tw, th), _ = cv2.getTextSize(text, cv2.FONT_HERSHEY_SIMPLEX, fs, 1)
-        ty = max(y1, th + 6)
-        cv2.rectangle(out, (x1, ty - th - 6), (x1 + tw + 6, ty), COLORS[k], -1)
-        cv2.putText(out, text, (x1 + 3, ty - 4), cv2.FONT_HERSHEY_SIMPLEX, fs, (255, 255, 255), 1, cv2.LINE_AA)
+        draw_box(out, b, COLORS[k], f"{NAMES[k]} {c:.2f}", thick, fs)
     return out, counts
+
+
+def iou(a, b):
+    ix = max(0, min(a[2], b[2]) - max(a[0], b[0]))
+    iy = max(0, min(a[3], b[3]) - max(a[1], b[1]))
+    inter = ix * iy
+    union = (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - inter
+    return inter / union if union > 0 else 0.0
+
+
+def match(std_boxes, ca_boxes, thr=0.5):
+    """Pair up vehicles found by both models (overlap of at least 50%)."""
+    pairs = sorted(((iou(a, b), i, j) for i, a in enumerate(std_boxes) for j, b in enumerate(ca_boxes)), reverse=True)
+    used_s, used_c, both = set(), set(), []
+    for v, i, j in pairs:
+        if v < thr:
+            break
+        if i not in used_s and j not in used_c:
+            used_s.add(i); used_c.add(j); both.append(j)
+    only_s = [i for i in range(len(std_boxes)) if i not in used_s]
+    only_c = [j for j in range(len(ca_boxes)) if j not in used_c]
+    return both, only_s, only_c
+
+
+def draw_differences(img, std_boxes, ca_boxes, both, only_s, only_c):
+    out = img.copy()
+    thick, fs = style(img)
+    for j in both:
+        cv2.rectangle(out, tuple(ca_boxes[j][:2]), tuple(ca_boxes[j][2:]), BOTH, max(1, thick - 1))
+    for i in only_s:
+        draw_box(out, std_boxes[i], ONLY_STD, "Standard only", thick + 1, fs)
+    for j in only_c:
+        draw_box(out, ca_boxes[j], ONLY_CA, "Condition-aware only", thick + 1, fs)
+    return out
+
+
+def to_b64(img):
+    ok, buf = cv2.imencode(".jpg", cv2.cvtColor(img, cv2.COLOR_RGB2BGR), [cv2.IMWRITE_JPEG_QUALITY, 85])
+    import base64
+    return base64.b64encode(buf.tobytes()).decode()
+
+
+def swipe(left, right, left_label, right_label):
+    """Drag a slider across one image to wipe between the two models' detections."""
+    import streamlit.components.v1 as components
+    h, w = left.shape[:2]
+    width = 900
+    height = int(width * h / w) + 70
+    components.html(f"""
+    <div style="max-width:{width}px;margin:auto;font-family:sans-serif">
+      <div style="display:flex;justify-content:space-between;font-weight:700;margin-bottom:6px">
+        <span style="color:#7f8c8d">&#9664; {left_label}</span><span style="color:#e4572e">{right_label} &#9654;</span>
+      </div>
+      <div style="position:relative;width:100%;line-height:0">
+        <img src="data:image/jpeg;base64,{to_b64(right)}" style="width:100%;border-radius:10px">
+        <div id="clip" style="position:absolute;top:0;left:0;height:100%;width:50%;overflow:hidden">
+          <img src="data:image/jpeg;base64,{to_b64(left)}" style="width:{width}px;max-width:none;border-radius:10px">
+        </div>
+        <div id="bar" style="position:absolute;top:0;left:50%;height:100%;width:3px;background:#fff;
+             box-shadow:0 0 6px rgba(0,0,0,.6)"></div>
+      </div>
+      <input type="range" min="0" max="100" value="50" style="width:100%;margin-top:10px;accent-color:#e4572e"
+        oninput="document.getElementById('clip').style.width=this.value+'%';
+                 document.getElementById('bar').style.left=this.value+'%';">
+    </div>
+    <script>
+      const fit=()=>{{const w=document.querySelector('div').clientWidth;
+        document.querySelector('#clip img').style.width=w+'px';}};
+      window.addEventListener('resize',fit); fit();
+    </script>""", height=height)
 
 
 def chips(items):
@@ -145,9 +240,9 @@ def demo_page():
     st.subheader("1. Choose an image")
     cols = st.columns(len(available) + 1) if available else [st.container()]
     for col, (name, path) in zip(cols, available.items()):
-        col.image(load_example(str(path)), use_container_width=True)
+        col.image(load_example(str(path)), width="stretch")
         col.button(name, key=f"btn_{name}", on_click=lambda n=name: st.session_state.update(choice=n),
-                   use_container_width=True, type="primary" if st.session_state.choice == name else "secondary")
+                   width="stretch", type="primary" if st.session_state.choice == name else "secondary")
     with cols[-1]:
         upload = st.file_uploader("Or upload your own", type=["jpg", "jpeg", "png"],
                                   on_change=lambda: st.session_state.update(choice="upload"))
@@ -158,11 +253,17 @@ def demo_page():
                                  "0.65 for the standard model, 0.60 for the condition-aware model.")
         manual = st.slider("Confidence threshold", 0.05, 0.95, 0.50, 0.05, disabled=tuned,
                            help="Lower shows more detections, including uncertain ones.")
+        full = st.checkbox("Run at full resolution (960 pixels)", value=False,
+                           help="Every result in the report uses 640 pixels. Running the same models on full-size "
+                                "images found more small vehicles in Experiment 10 (83.17 against 81.65 all-point AP "
+                                "for the condition-aware model), but takes about twice as long.")
 
     if st.session_state.choice == "upload" and upload is not None:
         img, source = np.array(Image.open(upload).convert("RGB")), "your image"
+        known = None
     elif st.session_state.choice in available:
         img, source = load_example(str(available[st.session_state.choice])), f"{st.session_state.choice.lower()} scene"
+        known = st.session_state.choice
     else:
         st.info("Pick an example or upload an image to start.")
         return
@@ -172,35 +273,89 @@ def demo_page():
     st.markdown(f'<div class="banner"><b>Detected condition: {cond}</b>'
                 f'<span class="muted"> &nbsp;·&nbsp; image brightness {bright:.0f} of 255, '
                 "below 108 counts as night</span></div>", unsafe_allow_html=True)
-    st.markdown("<div style='margin-top:0.6rem'>" + chips(list(zip(NAMES, HEX))) +
-                "<span class='muted'>&nbsp; box colors by vehicle type</span></div>", unsafe_allow_html=True)
 
-    models = load_models()
-    totals = {}
+    # --- how the two models differ, and how they compare on test videos of this condition ---
+    st.markdown("#### How the two models differ")
+    card_grid([
+        (f"{STD}",
+         "Trained on the training frames as they come: 38% cloudy, 29% night and only 16% rainy, "
+         "with 85% of vehicles being cars. No weather effects are added, and training runs in one stage."),
+        (f"{CA}",
+         "Same detector and data, trained differently: rainy and night frames and rare vehicle types are "
+         "repeated, extra copies get artificial rain, blur or darkness, images are zoomed out more so "
+         "vehicles look small, and a second stage practices on night scenes."),
+    ])
+    key = known if known in TEST else "All"
+    t = TEST[key]
+    where = f"the {key.lower()} test videos" if key != "All" else "all 40 test videos"
+    st.markdown(f"#### What to expect, from {where}")
+    st.caption("Measured on the benchmark test set in the report, not on this one image.")
+    m = st.columns(3 if t["small"] else 2)
+    m[0].metric("Detection accuracy (all-point AP)", f"{t['ap'][1]:.2f}", f"{t['ap'][1] - t['ap'][0]:+.2f} vs standard")
+    m[1].metric("Counting error (vehicles per frame)", f"{t['err'][1]:.2f}",
+                f"{t['err'][1] - t['err'][0]:+.2f} vs standard", delta_color="inverse")
+    if t["small"]:
+        m[2].metric("Small vehicles missed", f"{t['small'][1]:.1f}%",
+                    f"{t['small'][1] - t['small'][0]:+.1f} points vs standard", delta_color="inverse")
+
+    # --- run both models once, then show them three ways ---
+    size = IMGSZ_FULL if full else IMGSZ
+    res, drawn, counts = {}, {}, {}
+    with st.spinner("Running both models..."):
+        for name, (_, thr, _) in MODELS.items():
+            res[name] = predict(name, img, thr if tuned else manual, size)
+            drawn[name], counts[name] = draw_detections(img, *res[name])
+    both, only_s, only_c = match(res[STD][0], res[CA][0])
+
+    st.markdown("#### Compare the detections")
+    view = st.segmented_control("View", ["Side by side", "Swipe to compare", "Show differences"],
+                                default="Show differences", label_visibility="collapsed")
+    if view == "Swipe to compare":
+        st.caption("Drag the slider: the left part shows the standard model, the right part the condition-aware model.")
+        swipe(drawn[STD], drawn[CA], STD, CA)
+    elif view == "Show differences":
+        st.caption("White boxes: vehicles both models found. Gray: found only by the standard model. "
+                   "Orange: found only by the condition-aware model.")
+        st.image(draw_differences(img, res[STD][0], res[CA][0], both, only_s, only_c), width="stretch")
+        d = st.columns(3)
+        d[0].metric("Found by both", len(both))
+        d[1].metric("Only the standard model", len(only_s))
+        d[2].metric("Only the condition-aware model", len(only_c))
+    else:
+        st.markdown("<div>" + chips(list(zip(NAMES, HEX))) +
+                    "<span class='muted'>&nbsp; box colors by vehicle type</span></div>", unsafe_allow_html=True)
+        pic = st.columns(2, gap="large")
+        for col, name in zip(pic, MODELS):
+            col.markdown(f'<p class="model-head">{name}</p>', unsafe_allow_html=True)
+            col.image(drawn[name], width="stretch")
+
+    # --- counts for each model ---
     res_cols = st.columns(2, gap="large")
-    for col, (name, (_, thr, desc)) in zip(res_cols, MODELS.items()):
-        with st.spinner(f"Running the {name.lower()}..."):
-            drawn, counts = detect(models[name], img, thr if tuned else manual)
-        totals[name] = sum(counts)
-        level = density(sum(counts))
+    for col, (name, (_, _, desc)) in zip(res_cols, MODELS.items()):
+        n = sum(counts[name])
+        level = density(n)
         with col:
             st.markdown(f'<p class="model-head">{name}</p><p class="model-sub">{desc}</p>', unsafe_allow_html=True)
-            st.image(drawn, use_container_width=True)
             a, b = st.columns(2)
-            a.markdown(f'<div class="label">Vehicles found</div><div class="big-num">{sum(counts)}</div>',
+            a.markdown(f'<div class="label">Vehicles found</div><div class="big-num">{n}</div>',
                        unsafe_allow_html=True)
             b.markdown(f'<div class="label">Traffic density</div>'
                        f'<span class="pill" style="background:{DENSITY[level]}">{level}</span>',
                        unsafe_allow_html=True)
-            st.markdown(chips([(f"{n}: {counts[i]}", HEX[i]) for i, n in enumerate(NAMES)]), unsafe_allow_html=True)
+            st.markdown(chips([(f"{k}: {counts[name][i]}", HEX[i]) for i, k in enumerate(NAMES)]),
+                        unsafe_allow_html=True)
 
-    s, c = totals[STD], totals[CA]
-    if s == c:
-        st.success(f"Both models count {c} vehicles in this image.")
+    s_n, c_n = sum(counts[STD]), sum(counts[CA])
+    msg = (f"The models agree on {len(both)} vehicles. The condition-aware model finds {len(only_c)} that the "
+           f"standard model misses, and the standard model finds {len(only_s)} that the condition-aware model misses "
+           f"({s_n} against {c_n} in total).")
+    if key != "All":
+        msg += (f" One image can go either way. On the {key.lower()} test videos the condition-aware model's count "
+                f"was off by {t['err'][1]:.2f} vehicles per frame on average, against {t['err'][0]:.2f} for the "
+                "standard model.")
     else:
-        better = CA if c > s else STD
-        st.info(f"The {better.lower()} finds {abs(c - s)} more vehicle(s) here ({s} standard, {c} condition-aware). "
-                "One image can go either way. See the Results page for the full test set.")
+        msg += " One image can go either way. See the Results page for the full test set."
+    st.info(msg)
 
     with st.expander("How to read these results"):
         st.markdown(
@@ -239,7 +394,7 @@ def results_page():
                   78.90, 89.41, 80.57, 70.13, 76.35,
                   79.94, 89.51, 86.87, 70.81, 76.44],
     })
-    st.altair_chart(grouped_bars(ap, "Average precision (AP, %)", domain=[50, 95]), use_container_width=True)
+    st.altair_chart(grouped_bars(ap, "Average precision (AP, %)", domain=[50, 95]), width="stretch")
     st.caption("Benchmark AP at IoU 0.7. The cloudy jump is partly a quirk of this 11-point score: measured over "
                "the whole precision-recall curve, the gains are cloudy +1.6, rainy +1.6, overall +1.1.")
 
@@ -249,13 +404,13 @@ def results_page():
         sm = pd.DataFrame({"Condition": CONDS * 2, "Model": [STD] * 4 + [CA] * 4,
                            "Value": [30.2, 33.7, 61.6, 65.9, 22.9, 30.9, 54.5, 59.6]})
         st.altair_chart(grouped_bars(sm, "Share of small vehicles missed (%)", lower_better=True),
-                        use_container_width=True)
+                        width="stretch")
         st.caption("Vehicles under 50 pixels. 3 to 7 points fewer missed in every condition.")
     with right:
         st.subheader("Counting error")
         ce = pd.DataFrame({"Condition": CONDS * 2, "Model": [STD] * 4 + [CA] * 4,
                            "Value": [0.89, 2.09, 4.55, 2.44, 0.74, 2.07, 3.86, 2.18]})
-        st.altair_chart(grouped_bars(ce, "Vehicles off per frame", lower_better=True), use_container_width=True)
+        st.altair_chart(grouped_bars(ce, "Vehicles off per frame", lower_better=True), width="stretch")
         st.caption("Largest improvement in rain: 0.69 fewer vehicles off per frame.")
 
     st.divider()
