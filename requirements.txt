@@ -1,4 +1,4 @@
-streamlit>=1.46
+streamlit==1.68.0
 ultralytics>=8.4
 opencv-python-headless
 numpy
@@ -8,4 +8,3 @@ pyarrow
 scipy
 matplotlib
 tqdm
- 
