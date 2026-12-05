@@ -39,8 +39,10 @@ st.markdown("""
 .pill {display: inline-block; padding: 0.25rem 0.8rem; border-radius: 999px; color: white; font-weight: 600;}
 .chip {display: inline-block; padding: 0.18rem 0.6rem; margin: 0.12rem 0.25rem 0.12rem 0;
        border-radius: 6px; color: white; font-size: 0.88rem; font-weight: 600;}
-.card {border: 1px solid #e6e8eb; border-radius: 14px; padding: 1.1rem 1.2rem; height: 100%;
-       background: #fff;}
+.grid {display: grid; gap: 1rem; align-items: stretch; margin: 0.3rem 0 1rem 0;}
+.card {border: 1px solid #e6e8eb; border-radius: 14px; padding: 1.1rem 1.2rem; background: #fff;
+       display: flex; flex-direction: column;}
+@media (max-width: 800px) {.grid {grid-template-columns: 1fr !important;}}
 .card h4 {margin: 0 0 0.4rem 0; font-size: 1.05rem;}
 .card p {margin: 0; color: #555; font-size: 0.95rem; line-height: 1.5;}
 .step-num {display: inline-block; width: 1.9rem; height: 1.9rem; border-radius: 50%; background: #e4572e;
@@ -99,8 +101,13 @@ def chips(items):
     return "".join(f'<span class="chip" style="background:{c}">{t}</span>' for t, c in items)
 
 
-def card(title, body):
-    return f'<div class="card"><h4>{title}</h4><p>{body}</p></div>'
+def card_grid(cards, numbered=False):
+    """One row of equal-height cards. cards = [(title, body), ...]."""
+    html = f'<div class="grid" style="grid-template-columns: repeat({len(cards)}, 1fr);">'
+    for i, (title, body) in enumerate(cards, 1):
+        num = f'<div class="step-num">{i}</div>' if numbered else ""
+        html += f'<div class="card">{num}<h4>{title}</h4><p>{body}</p></div>'
+    st.markdown(html + "</div>", unsafe_allow_html=True)
 
 
 def grouped_bars(df, y_title, lower_better=False, domain=None):
@@ -256,19 +263,20 @@ def results_page():
                 "wins in 25 of the 40 videos. The gain is modest but consistent.</div>", unsafe_allow_html=True)
 
     st.subheader("What else I tested")
-    t = st.columns(4)
-    t[0].markdown(card("Occlusion augmentation",
-                       "Covering parts of vehicles in training cut missed hidden vehicles in cloudy scenes from "
-                       "33.7% to 24.5%, but lowered night accuracy by 5.6 points."), unsafe_allow_html=True)
-    t[1].markdown(card("Higher resolution",
-                       "Running my model at 960 instead of 640 pixels gave the best score of the project: "
-                       "83.17 all-point AP on the test subset."), unsafe_allow_html=True)
-    t[2].markdown(card("Test-time augmentation",
-                       "Predicting flipped and resized copies helped at night but hurt in rain, with no overall "
-                       "gain at three times the cost."), unsafe_allow_html=True)
-    t[3].markdown(card("Without image masking",
-                       "Scored on the original frames, my model still leads, so its advantage does not come "
-                       "from the masking."), unsafe_allow_html=True)
+    card_grid([
+        ("Occlusion augmentation",
+         "Covering parts of vehicles in training cut missed hidden vehicles in cloudy scenes from "
+         "33.7% to 24.5%, but lowered night accuracy by 5.6 points."),
+        ("Higher resolution",
+         "Running my model at 960 instead of 640 pixels gave the best score of the project: "
+         "83.17 all-point AP on the test subset."),
+        ("Test-time augmentation",
+         "Predicting flipped and resized copies helped at night but hurt in rain, with no overall "
+         "gain at three times the cost."),
+        ("Without image masking",
+         "Scored on the original frames, my model still leads, so its advantage does not come "
+         "from the masking."),
+    ])
 
     st.subheader("Limitations")
     st.markdown(
@@ -290,15 +298,12 @@ def method_page():
                              "unlabeled areas grayed out."),
         ("Start from YOLO26", "A modern object detector, already trained on everyday photos, including cars, "
                               "buses and trucks."),
-        ("Fine-tune two ways", "The standard way, and my condition-aware way, with the same model, settings "
+        ("Fine-tune two ways", "The standard way and the condition-aware way, with the same model, settings "
                                "and training budget."),
         ("Score on unseen videos", "40 test videos, 56,340 frames, scored with the benchmark's strict rules "
                                    "and compared with the published YOLOv3 result."),
     ]
-    cols = st.columns(4)
-    for i, (col, (title, body)) in enumerate(zip(cols, steps), 1):
-        col.markdown(f'<div class="card"><div class="step-num">{i}</div><h4>{title}</h4><p>{body}</p></div>',
-                     unsafe_allow_html=True)
+    card_grid(steps, numbered=True)
 
     st.divider()
     st.subheader("Standard vs condition-aware fine-tuning")
@@ -308,7 +313,7 @@ def method_page():
             "Generic random changes to the images",
             "One training stage",
         ],
-        "Condition-aware model (mine)": [
+        "Condition-aware model": [
             "Each condition gets a fair share, and images with rare vans or other vehicles are shown twice as often",
             "Each extra copy gets changes that match its condition: simulated rain, blur or darkness",
             "A second, short training stage on the weakest condition",
@@ -316,18 +321,17 @@ def method_page():
     }, index=["What the model sees", "How images are varied", "How it is trained"]))
 
     st.subheader("Why each change, from the data")
-    c = st.columns(3)
-    c[0].markdown(card("Rain is crowded, not dark",
-                       "Rainy test frames hold 14.8 vehicles on average and 41% are partly hidden, yet they are as "
-                       "bright as sunny ones. So rainy copies get rain streaks and motion blur, not darkness."),
-                  unsafe_allow_html=True)
-    c[1].markdown(card("Night is dark",
-                       "Night frames are about 30 brightness levels darker than daytime. So daytime copies are "
-                       "darkened to create extra night-like examples."), unsafe_allow_html=True)
-    c[2].markdown(card("Small vehicles are under-trained",
-                       "Small vehicles are 30% of rainy test vehicles but only 13% in rainy training images. So "
-                       "images are zoomed out more often during training, creating more small vehicles."),
-                  unsafe_allow_html=True)
+    card_grid([
+        ("Rain is crowded, not dark",
+         "Rainy test frames hold 14.8 vehicles on average and 41% are partly hidden, yet they are as "
+         "bright as sunny ones. So rainy copies get rain streaks and motion blur, not darkness."),
+        ("Night is dark",
+         "Night frames are about 30 brightness levels darker than daytime. So daytime copies are "
+         "darkened to create extra night-like examples."),
+        ("Small vehicles are under-trained",
+         "Small vehicles are 30% of rainy test vehicles but only 13% in rainy training images. So "
+         "images are zoomed out more often during training, creating more small vehicles."),
+    ])
 
     st.subheader("How accuracy is measured")
     st.markdown(
@@ -357,13 +361,11 @@ def about_page():
     st.caption("UA-DETRAC benchmark: roadside camera video from 24 locations in Beijing and Tianjin.")
 
     st.subheader("Why the weather matters")
-    w = st.columns(4)
     facts = [("Sunny", "Easiest. Light traffic (5.9 vehicles per frame) and few hidden vehicles."),
              ("Cloudy", "Crowded (14.6 vehicles per frame) with the lowest image contrast."),
              ("Rainy", "Hardest. Most crowded (14.8 per frame), most hidden vehicles (41%), many small ones."),
              ("Night", "Darkest, about 30 brightness levels below daytime. Vehicles show mainly as lights.")]
-    for col, (t, b) in zip(w, facts):
-        col.markdown(card(t, b), unsafe_allow_html=True)
+    card_grid(facts)
 
     st.subheader("Questions I set out to answer")
     st.markdown(
