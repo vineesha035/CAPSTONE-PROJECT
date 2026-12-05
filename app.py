@@ -1,48 +1,61 @@
-"""Condition-aware vehicle detection demo (Streamlit).
+"""Counting Traffic in Any Weather: condition-aware vehicle detection demo.
 
-Compares the YOLO26 baseline with the proposed condition-aware model on a traffic camera image:
-detections, vehicle counts by type, traffic density level and an automatic day/night label.
+Pages: Live Demo, Results, How It Works, About.
 Run locally with:  streamlit run app.py
 """
 from pathlib import Path
 
+import altair as alt
 import cv2
 import numpy as np
+import pandas as pd
 import streamlit as st
 from PIL import Image
 from ultralytics import YOLO
 
 ROOT = Path(__file__).parent
+REPO_URL = ""  # paste your GitHub repository link here, e.g. "https://github.com/<user>/capstone-project"
+
+STD, CA = "Standard model", "Condition-aware model"
 MODELS = {
-    "Standard model (baseline)": (ROOT / "models" / "baseline.pt", 0.65, "YOLO26 fine-tuned the usual way"),
-    "Condition-aware model (mine)": (ROOT / "models" / "proposed.pt", 0.60,
-                                     "YOLO26 fine-tuned with my condition-aware method"),
+    STD: (ROOT / "models" / "baseline.pt", 0.65, "YOLO26, fine-tuned the usual way"),
+    CA: (ROOT / "models" / "proposed.pt", 0.60, "YOLO26, fine-tuned with my condition-aware method"),
 }
 NAMES = ["Car", "Bus", "Van", "Others"]
 COLORS = [(46, 204, 113), (255, 159, 28), (52, 152, 219), (155, 89, 182)]  # RGB per type
 HEX = ["#2ecc71", "#ff9f1c", "#3498db", "#9b59b6"]
+DENSITY = {"Low": "#2ecc71", "Medium": "#f39c12", "High": "#e74c3c"}
+MODEL_COLORS = {"YOLOv3 (published)": "#b0b7c3", STD: "#7f8c8d", CA: "#e4572e"}
 NIGHT_T = 108  # mean-brightness threshold chosen on training frames (97.4% test accuracy)
-EXAMPLES = {name: ROOT / "examples" / f"{name.lower()}.jpg" for name in ["Sunny", "Cloudy", "Rainy", "Night"]}
-DENSITY_STYLE = {"Low": "#2ecc71", "Medium": "#f39c12", "High": "#e74c3c"}
+EXAMPLES = {n: ROOT / "examples" / f"{n.lower()}.jpg" for n in ["Sunny", "Cloudy", "Rainy", "Night"]}
+CONDS = ["Sunny", "Cloudy", "Rainy", "Night"]
 
-st.set_page_config(page_title="Condition-Aware Vehicle Detection", layout="wide")
+st.set_page_config(page_title="Counting Traffic in Any Weather", layout="wide")
 st.markdown("""
 <style>
-.block-container {padding-top: 2rem; max-width: 1300px;}
-.subtitle {font-size: 1.05rem; color: #555; margin-top: -0.6rem;}
-.pill {display: inline-block; padding: 0.25rem 0.75rem; border-radius: 999px; color: white;
-       font-weight: 600; font-size: 0.95rem;}
-.chip {display: inline-block; padding: 0.2rem 0.6rem; margin: 0.15rem 0.25rem 0.15rem 0;
-       border-radius: 6px; color: white; font-size: 0.9rem; font-weight: 600;}
-.model-head {font-size: 1.25rem; font-weight: 700; margin-bottom: 0;}
-.model-sub {color: #777; font-size: 0.9rem; margin-top: 0;}
-.big-num {font-size: 2.2rem; font-weight: 700; line-height: 1.1;}
+.block-container {padding-top: 3.5rem; max-width: 1250px;}
+.lead {font-size: 1.12rem; color: #444; line-height: 1.6;}
+.muted {color: #777; font-size: 0.92rem;}
+.pill {display: inline-block; padding: 0.25rem 0.8rem; border-radius: 999px; color: white; font-weight: 600;}
+.chip {display: inline-block; padding: 0.18rem 0.6rem; margin: 0.12rem 0.25rem 0.12rem 0;
+       border-radius: 6px; color: white; font-size: 0.88rem; font-weight: 600;}
+.card {border: 1px solid #e6e8eb; border-radius: 14px; padding: 1.1rem 1.2rem; height: 100%;
+       background: #fff;}
+.card h4 {margin: 0 0 0.4rem 0; font-size: 1.05rem;}
+.card p {margin: 0; color: #555; font-size: 0.95rem; line-height: 1.5;}
+.step-num {display: inline-block; width: 1.9rem; height: 1.9rem; border-radius: 50%; background: #e4572e;
+           color: white; text-align: center; line-height: 1.9rem; font-weight: 700; margin-bottom: 0.5rem;}
+.model-head {font-size: 1.2rem; font-weight: 700; margin: 0;}
+.model-sub {color: #777; font-size: 0.9rem; margin: 0 0 0.4rem 0;}
+.big-num {font-size: 2.3rem; font-weight: 800; line-height: 1.1;}
 .label {color: #777; font-size: 0.85rem;}
-.cond {font-size: 1.1rem; padding: 0.6rem 1rem; border-radius: 10px; background: #f4f6f8;}
+.banner {font-size: 1.05rem; padding: 0.7rem 1rem; border-radius: 10px; background: #f4f6f8;}
+.callout {border-left: 4px solid #e4572e; background: #fdf3ef; padding: 0.8rem 1rem; border-radius: 6px;}
 </style>
 """, unsafe_allow_html=True)
 
 
+# ---------- shared helpers ----------
 @st.cache_resource
 def load_models():
     return {name: YOLO(str(path)) for name, (path, _, _) in MODELS.items()}
@@ -61,11 +74,10 @@ def day_or_night(img):
     gray = cv2.cvtColor(img, cv2.COLOR_RGB2GRAY)
     keep = ~(np.abs(img.astype(int) - 114) <= 3).all(-1)  # skip grayed ignored regions
     bright = float(gray[keep].mean() if keep.any() else gray.mean())
-    return ("Night" if bright < NIGHT_T else "Day"), bright
+    return ("Night" if bright < NIGHT_T else "Daytime"), bright
 
 
 def detect(model, img, conf):
-    """Runs the model and draws boxes with readable, filled labels."""
     r = model.predict(np.ascontiguousarray(img[..., ::-1]), imgsz=640, conf=conf, verbose=False)[0]
     out, counts = img.copy(), [0, 0, 0, 0]
     scale = max(img.shape[1] / 960, 0.6)
@@ -83,157 +95,299 @@ def detect(model, img, conf):
     return out, counts
 
 
-def set_choice(value):
-    st.session_state.choice = value
+def chips(items):
+    return "".join(f'<span class="chip" style="background:{c}">{t}</span>' for t, c in items)
 
 
-# ---------- Header ----------
-st.title("Counting Traffic in Any Weather")
-st.markdown('<p class="subtitle">Condition-aware vehicle detection from roadside traffic cameras</p>',
-            unsafe_allow_html=True)
+def card(title, body):
+    return f'<div class="card"><h4>{title}</h4><p>{body}</p></div>'
 
-st.markdown(
-    "Traffic cameras can count vehicles automatically, which tells cities how busy a road is. "
-    "But detection models get worse exactly when it matters most: **in rain, in heavy traffic and at night**, "
-    "where vehicles are small, blurred, hidden behind each other or hard to see. A model that misses vehicles "
-    "reports a road as emptier than it is.\n\n"
-    "**My goal:** train a model that stays accurate in these hard conditions. I fine-tuned the same detector "
-    "(YOLO26) in two ways, the standard way and with my **condition-aware method**, which gives rainy, night "
-    "and rare-vehicle images a fair share of training and adds simulated rain, blur and darkness. "
-    "Both models were trained and tested on the same 100 real traffic videos (UA-DETRAC)."
-)
 
-left, right = st.columns([1, 1], gap="large")
-with left:
-    st.markdown("#### What this app does")
-    st.markdown(
-        "1. **Pick a traffic image** below, or upload your own.\n"
-        "2. **Both models look for every vehicle** in it, side by side.\n"
-        "3. **For each model you see** the vehicles it found (boxes colored by type), the total count, "
-        "the traffic density level (low, medium or high), and whether the scene is day or night."
+def grouped_bars(df, y_title, lower_better=False, domain=None):
+    """df columns: Condition, Model, Value."""
+    colors = [MODEL_COLORS[m] for m in df.Model.unique()]
+    base = alt.Chart(df).encode(
+        x=alt.X("Condition:N", sort=list(df.Condition.unique()), title=None, axis=alt.Axis(labelAngle=0)),
+        xOffset=alt.XOffset("Model:N", sort=list(df.Model.unique())),
+        y=alt.Y("Value:Q", title=y_title, scale=alt.Scale(domain=domain) if domain else alt.Undefined),
+        color=alt.Color("Model:N", sort=list(df.Model.unique()),
+                        scale=alt.Scale(domain=list(df.Model.unique()), range=colors),
+                        legend=alt.Legend(orient="top", title=None)),
+        tooltip=["Condition", "Model", alt.Tooltip("Value:Q", format=".2f")],
     )
-with right:
-    st.markdown("#### What I found, on 56,340 test frames")
+    bars = base.mark_bar(cornerRadiusTopLeft=3, cornerRadiusTopRight=3)
+    labels = base.mark_text(dy=-6, fontSize=11).encode(text=alt.Text("Value:Q", format=".1f"))
+    title = "Lower is better" if lower_better else "Higher is better"
+    return (bars + labels).properties(height=320, title=alt.TitleParams(title, anchor="start",
+                                                                        fontSize=12, color="#888"))
+
+
+# ---------- Page: Live Demo ----------
+def demo_page():
+    st.title("Counting Traffic in Any Weather")
+    st.markdown('<p class="lead">Pick a traffic camera image. Two versions of the same detector find every '
+                "vehicle side by side: the <b>standard model</b> and my <b>condition-aware model</b>, trained to "
+                "stay accurate in rain, heavy traffic and at night.</p>", unsafe_allow_html=True)
+
+    available = {k: v for k, v in EXAMPLES.items() if v.exists()}
+    if "choice" not in st.session_state:
+        st.session_state.choice = "Rainy" if "Rainy" in available else None
+
+    st.subheader("1. Choose an image")
+    cols = st.columns(len(available) + 1) if available else [st.container()]
+    for col, (name, path) in zip(cols, available.items()):
+        col.image(load_example(str(path)), use_container_width=True)
+        col.button(name, key=f"btn_{name}", on_click=lambda n=name: st.session_state.update(choice=n),
+                   use_container_width=True, type="primary" if st.session_state.choice == name else "secondary")
+    with cols[-1]:
+        upload = st.file_uploader("Or upload your own", type=["jpg", "jpeg", "png"],
+                                  on_change=lambda: st.session_state.update(choice="upload"))
+
+    with st.expander("Display settings"):
+        tuned = st.checkbox("Use each model's tuned confidence threshold", value=True,
+                            help="Chosen on validation data for the lowest counting error: "
+                                 "0.65 for the standard model, 0.60 for the condition-aware model.")
+        manual = st.slider("Confidence threshold", 0.05, 0.95, 0.50, 0.05, disabled=tuned,
+                           help="Lower shows more detections, including uncertain ones.")
+
+    if st.session_state.choice == "upload" and upload is not None:
+        img, source = np.array(Image.open(upload).convert("RGB")), "your image"
+    elif st.session_state.choice in available:
+        img, source = load_example(str(available[st.session_state.choice])), f"{st.session_state.choice.lower()} scene"
+    else:
+        st.info("Pick an example or upload an image to start.")
+        return
+
+    st.subheader(f"2. What each model sees in the {source}")
+    cond, bright = day_or_night(img)
+    st.markdown(f'<div class="banner"><b>Detected condition: {cond}</b>'
+                f'<span class="muted"> &nbsp;·&nbsp; image brightness {bright:.0f} of 255, '
+                "below 108 counts as night</span></div>", unsafe_allow_html=True)
+    st.markdown("<div style='margin-top:0.6rem'>" + chips(list(zip(NAMES, HEX))) +
+                "<span class='muted'>&nbsp; box colors by vehicle type</span></div>", unsafe_allow_html=True)
+
+    models = load_models()
+    totals = {}
+    res_cols = st.columns(2, gap="large")
+    for col, (name, (_, thr, desc)) in zip(res_cols, MODELS.items()):
+        with st.spinner(f"Running the {name.lower()}..."):
+            drawn, counts = detect(models[name], img, thr if tuned else manual)
+        totals[name] = sum(counts)
+        level = density(sum(counts))
+        with col:
+            st.markdown(f'<p class="model-head">{name}</p><p class="model-sub">{desc}</p>', unsafe_allow_html=True)
+            st.image(drawn, use_container_width=True)
+            a, b = st.columns(2)
+            a.markdown(f'<div class="label">Vehicles found</div><div class="big-num">{sum(counts)}</div>',
+                       unsafe_allow_html=True)
+            b.markdown(f'<div class="label">Traffic density</div>'
+                       f'<span class="pill" style="background:{DENSITY[level]}">{level}</span>',
+                       unsafe_allow_html=True)
+            st.markdown(chips([(f"{n}: {counts[i]}", HEX[i]) for i, n in enumerate(NAMES)]), unsafe_allow_html=True)
+
+    s, c = totals[STD], totals[CA]
+    if s == c:
+        st.success(f"Both models count {c} vehicles in this image.")
+    else:
+        better = CA if c > s else STD
+        st.info(f"The {better.lower()} finds {abs(c - s)} more vehicle(s) here ({s} standard, {c} condition-aware). "
+                "One image can go either way. See the Results page for the full test set.")
+
+    with st.expander("How to read these results"):
+        st.markdown(
+            "- **Boxes** mark each vehicle found, colored by type, with the model's confidence from 0 to 1.\n"
+            "- **Gray rectangles** are areas the dataset leaves unlabeled (too far away or parked). Both models ignore them.\n"
+            "- **Density** is low up to 4 vehicles, medium for 5 to 7 and high for 8 or more.\n"
+            "- **Vehicle type is the harder part.** From a roadside camera, vans and cars look alike, so either model "
+            "can swap them. On the test set both type cars correctly 92% of the time and vans about 63%.\n"
+            "- **Accuracy is judged on finding and counting vehicles**, which is what traffic counting needs."
+        )
+
+
+# ---------- Page: Results ----------
+def results_page():
+    st.title("Results")
+    st.markdown('<p class="lead">On 56,340 test frames from 40 videos never seen in training, the condition-aware '
+                "model finds more vehicles, misses fewer small ones and counts more accurately than the standard "
+                "model, in every weather condition.</p>", unsafe_allow_html=True)
+
+    m = st.columns(4)
+    m[0].metric("Detection accuracy (AP)", "79.94", "+1.04 vs standard model",
+                help="Average precision at IoU 0.7, the UA-DETRAC benchmark score. Higher is better.")
+    m[1].metric("Counting error", "2.23 vehicles", "-0.28 vs standard model", delta_color="inverse",
+                help="Average difference between counted and true vehicles per frame. Lower is better.")
+    m[2].metric("Small vehicles missed in rain", "54.5%", "-7.1 points", delta_color="inverse",
+                help="Share of vehicles under 50 pixels that were not found. Lower is better.")
+    m[3].metric("Published YOLOv3", "76.17 AP", "both of my models score higher", delta_color="off",
+                help="YOLOv3's score on the same benchmark, from the UA-DETRAC paper.")
+
+    st.divider()
+    st.subheader("Detection accuracy by condition")
+    ap = pd.DataFrame({
+        "Condition": ["Overall", *CONDS] * 3,
+        "Model": ["YOLOv3 (published)"] * 5 + [STD] * 5 + [CA] * 5,
+        "Value": [76.17, 87.88, 81.16, 65.04, 78.94,
+                  78.90, 89.41, 80.57, 70.13, 76.35,
+                  79.94, 89.51, 86.87, 70.81, 76.44],
+    })
+    st.altair_chart(grouped_bars(ap, "Average precision (AP, %)", domain=[50, 95]), use_container_width=True)
+    st.caption("Benchmark AP at IoU 0.7. The cloudy jump is partly a quirk of this 11-point score: measured over "
+               "the whole precision-recall curve, the gains are cloudy +1.6, rainy +1.6, overall +1.1.")
+
+    left, right = st.columns(2, gap="large")
+    with left:
+        st.subheader("Small vehicles missed")
+        sm = pd.DataFrame({"Condition": CONDS * 2, "Model": [STD] * 4 + [CA] * 4,
+                           "Value": [30.2, 33.7, 61.6, 65.9, 22.9, 30.9, 54.5, 59.6]})
+        st.altair_chart(grouped_bars(sm, "Share of small vehicles missed (%)", lower_better=True),
+                        use_container_width=True)
+        st.caption("Vehicles under 50 pixels. 3 to 7 points fewer missed in every condition.")
+    with right:
+        st.subheader("Counting error")
+        ce = pd.DataFrame({"Condition": CONDS * 2, "Model": [STD] * 4 + [CA] * 4,
+                           "Value": [0.89, 2.09, 4.55, 2.44, 0.74, 2.07, 3.86, 2.18]})
+        st.altair_chart(grouped_bars(ce, "Vehicles off per frame", lower_better=True), use_container_width=True)
+        st.caption("Largest improvement in rain: 0.69 fewer vehicles off per frame.")
+
+    st.divider()
+    st.subheader("Is the improvement real?")
+    st.markdown('<div class="callout">I resampled the 40 test videos 1,000 times. The gain stayed positive in '
+                "<b>98% of resamples</b>, with a 95% range of <b>+0.20 to +1.97 AP</b>. The condition-aware model "
+                "wins in 25 of the 40 videos. The gain is modest but consistent.</div>", unsafe_allow_html=True)
+
+    st.subheader("What else I tested")
+    t = st.columns(4)
+    t[0].markdown(card("Occlusion augmentation",
+                       "Covering parts of vehicles in training cut missed hidden vehicles in cloudy scenes from "
+                       "33.7% to 24.5%, but lowered night accuracy by 5.6 points."), unsafe_allow_html=True)
+    t[1].markdown(card("Higher resolution",
+                       "Running my model at 960 instead of 640 pixels gave the best score of the project: "
+                       "83.17 all-point AP on the test subset."), unsafe_allow_html=True)
+    t[2].markdown(card("Test-time augmentation",
+                       "Predicting flipped and resized copies helped at night but hurt in rain, with no overall "
+                       "gain at three times the cost."), unsafe_allow_html=True)
+    t[3].markdown(card("Without image masking",
+                       "Scored on the original frames, my model still leads, so its advantage does not come "
+                       "from the masking."), unsafe_allow_html=True)
+
+    st.subheader("Limitations")
     st.markdown(
-        "- **More vehicles detected correctly:** 79.94 against 78.90 average precision, "
-        "better in all four conditions, with the largest gains in cloudy and rainy scenes.\n"
-        "- **Fewer missed small, distant vehicles:** 3 to 7 percentage points fewer in every condition "
-        "(in rain, 54.5% missed instead of 61.6%).\n"
-        "- **More accurate counts:** off by 2.23 vehicles per frame instead of 2.51 (in rain, 3.86 instead of 4.55).\n"
-        "- **Still hard:** night scenes, and telling vans from cars."
+        "- **Night stays hardest:** 76.44 AP, below YOLOv3's 78.94.\n"
+        "- **Vans and cars** are still confused, and heavily hidden vehicles are often missed by both models.\n"
+        "- **One training run per model**, so run-to-run variation is not measured."
     )
 
-m1, m2, m3, m4 = st.columns(4)
-m1.metric("Detection accuracy (AP)", "79.94", "+1.04 vs standard model",
-          help="Average precision at IoU 0.7, the UA-DETRAC benchmark score. Higher is better.")
-m2.metric("Counting error", "2.23 vehicles", "-0.28 vs standard model", delta_color="inverse",
-          help="Average difference between counted and true vehicles per frame. Lower is better.")
-m3.metric("Small vehicles missed in rain", "54.5%", "-7.1 points vs standard model", delta_color="inverse",
-          help="Share of vehicles under 50 pixels that the model did not find. Lower is better.")
-m4.metric("Published YOLOv3 result", "76.17 AP", "both of my models score higher", delta_color="off",
-          help="Score of YOLOv3 on the same benchmark, from the UA-DETRAC paper.")
 
-st.divider()
+# ---------- Page: How It Works ----------
+def method_page():
+    st.title("How It Works")
+    st.markdown('<p class="lead">Both models start from the same detector and the same training images. '
+                "The only difference is how they are fine-tuned, so any difference in results comes from "
+                "the method.</p>", unsafe_allow_html=True)
 
-# ---------- Step 1: choose an image ----------
-st.subheader("1. Choose a traffic image")
-available = {k: v for k, v in EXAMPLES.items() if v.exists()}
-if "choice" not in st.session_state:
-    st.session_state.choice = "Rainy" if "Rainy" in available else None
+    steps = [
+        ("Prepare the data", "100 UA-DETRAC videos, cleaned with the benchmark rules. Every 10th frame used, "
+                             "unlabeled areas grayed out."),
+        ("Start from YOLO26", "A modern object detector, already trained on everyday photos, including cars, "
+                              "buses and trucks."),
+        ("Fine-tune two ways", "The standard way, and my condition-aware way, with the same model, settings "
+                               "and training budget."),
+        ("Score on unseen videos", "40 test videos, 56,340 frames, scored with the benchmark's strict rules "
+                                   "and compared with the published YOLOv3 result."),
+    ]
+    cols = st.columns(4)
+    for i, (col, (title, body)) in enumerate(zip(cols, steps), 1):
+        col.markdown(f'<div class="card"><div class="step-num">{i}</div><h4>{title}</h4><p>{body}</p></div>',
+                     unsafe_allow_html=True)
 
-cols = st.columns(len(available) + 1) if available else [st.container()]
-for col, (name, path) in zip(cols, available.items()):
-    col.image(load_example(str(path)), use_container_width=True)
-    col.button(f"{name} example", key=f"btn_{name}", on_click=set_choice, args=(name,),
-               use_container_width=True, type="primary" if st.session_state.choice == name else "secondary")
-with cols[-1]:
-    upload = st.file_uploader("Or upload your own (JPG or PNG)", type=["jpg", "jpeg", "png"],
-                              on_change=set_choice, args=("upload",))
+    st.divider()
+    st.subheader("Standard vs condition-aware fine-tuning")
+    st.table(pd.DataFrame({
+        "Standard model": [
+            "Images in their natural mix (only 16% rainy)",
+            "Generic random changes to the images",
+            "One training stage",
+        ],
+        "Condition-aware model (mine)": [
+            "Each condition gets a fair share, and images with rare vans or other vehicles are shown twice as often",
+            "Each extra copy gets changes that match its condition: simulated rain, blur or darkness",
+            "A second, short training stage on the weakest condition",
+        ],
+    }, index=["What the model sees", "How images are varied", "How it is trained"]))
 
-if st.session_state.choice == "upload" and upload is not None:
-    img, source_name = np.array(Image.open(upload).convert("RGB")), "Your image"
-elif st.session_state.choice in available:
-    img, source_name = load_example(str(available[st.session_state.choice])), f"{st.session_state.choice} example"
-else:
-    img, source_name = None, None
+    st.subheader("Why each change, from the data")
+    c = st.columns(3)
+    c[0].markdown(card("Rain is crowded, not dark",
+                       "Rainy test frames hold 14.8 vehicles on average and 41% are partly hidden, yet they are as "
+                       "bright as sunny ones. So rainy copies get rain streaks and motion blur, not darkness."),
+                  unsafe_allow_html=True)
+    c[1].markdown(card("Night is dark",
+                       "Night frames are about 30 brightness levels darker than daytime. So daytime copies are "
+                       "darkened to create extra night-like examples."), unsafe_allow_html=True)
+    c[2].markdown(card("Small vehicles are under-trained",
+                       "Small vehicles are 30% of rainy test vehicles but only 13% in rainy training images. So "
+                       "images are zoomed out more often during training, creating more small vehicles."),
+                  unsafe_allow_html=True)
 
-# ---------- Sidebar: advanced settings ----------
-with st.sidebar:
-    st.header("Advanced settings")
-    tuned = st.checkbox("Use each model's tuned threshold", value=True,
-                        help="Chosen on validation data to give the lowest counting error: "
-                             "0.65 for the standard model, 0.60 for the condition-aware model.")
-    manual = st.slider("Confidence threshold", 0.05, 0.95, 0.50, 0.05, disabled=tuned,
-                       help="Lower shows more detections, including uncertain ones.")
-    st.markdown("**Vehicle colors**")
-    st.markdown("".join(f'<span class="chip" style="background:{HEX[i]}">{n}</span>' for i, n in enumerate(NAMES)),
-                unsafe_allow_html=True)
-    st.markdown("**Density levels**")
-    st.markdown("".join(f'<span class="chip" style="background:{c}">{lvl}</span>'
-                        for lvl, c in DENSITY_STYLE.items()), unsafe_allow_html=True)
-    st.caption("Low: up to 4 vehicles. Medium: 5 to 7. High: 8 or more.")
-
-if img is None:
-    st.info("Pick an example or upload an image to start.")
-    st.stop()
-
-# ---------- Step 2: results ----------
-st.divider()
-st.subheader(f"2. Results: {source_name}")
-cond, bright = day_or_night(img)
-icon = "Night" if cond == "Night" else "Daytime"
-st.markdown(f'<div class="cond"><b>Detected condition: {icon}</b> &nbsp;·&nbsp; '
-            f"mean image brightness {bright:.0f} of 255 (below 108 is treated as night)</div>",
-            unsafe_allow_html=True)
-st.write("")
-
-models = load_models()
-results = {}
-res_cols = st.columns(2, gap="large")
-for col, (name, (_, thr, desc)) in zip(res_cols, MODELS.items()):
-    with st.spinner(f"Running {name}..."):
-        drawn, counts = detect(models[name], img, thr if tuned else manual)
-    results[name] = counts
-    total, level = sum(counts), density(sum(counts))
-    with col:
-        st.markdown(f'<p class="model-head">{name}</p><p class="model-sub">{desc}</p>', unsafe_allow_html=True)
-        st.image(drawn, use_container_width=True)
-        a, b = st.columns(2)
-        a.markdown(f'<div class="label">Vehicles detected</div><div class="big-num">{total}</div>',
-                   unsafe_allow_html=True)
-        b.markdown(f'<div class="label">Traffic density</div>'
-                   f'<span class="pill" style="background:{DENSITY_STYLE[level]}">{level}</span>',
-                   unsafe_allow_html=True)
-        st.markdown("".join(f'<span class="chip" style="background:{HEX[i]}">{n}: {counts[i]}</span>'
-                            for i, n in enumerate(NAMES)), unsafe_allow_html=True)
-
-b_total, p_total = (sum(results[n]) for n in MODELS)
-if p_total == b_total:
-    st.success(f"Both models count {p_total} vehicles in this image.")
-else:
-    more = "condition-aware model" if p_total > b_total else "standard model"
-    st.info(f"The {more} finds {abs(p_total - b_total)} more vehicle(s) in this image "
-            f"({b_total} for the standard model, {p_total} for the condition-aware model).")
-
-with st.expander("How to read these results"):
+    st.subheader("How accuracy is measured")
     st.markdown(
-        "- **Boxes** mark each detected vehicle, colored by type, with the model's confidence from 0 to 1.\n"
-        "- **Gray rectangles** are areas the dataset leaves unlabeled (too far away or parked). Both models ignore them.\n"
-        "- **Vehicle type is the harder part.** Vans and cars look alike from a roadside camera, so either model can "
-        "swap them. On the test set both models type cars correctly 92% of the time, and vans about 63%.\n"
-        "- **Accuracy is measured on detection and counting**, not on type: the benchmark counts any vehicle found. "
-        "One image can go either way. The results at the top come from 56,340 test frames."
+        "- **Average precision (AP):** the benchmark's standard score. A detection counts only if its box overlaps "
+        "the true vehicle by at least 70%. Higher is better.\n"
+        "- **Counting error:** how many vehicles the count is off by, per frame. Lower is better.\n"
+        "- **Missed vehicles:** the share of real vehicles a model does not find, by size and by how hidden they are.\n"
+        "- **Fair choices:** every setting was chosen on separate validation videos, and the test videos were "
+        "scored only once per model."
     )
 
-with st.expander("About this project"):
+
+# ---------- Page: About ----------
+def about_page():
+    st.title("About the Project")
+    st.markdown('<p class="lead">Cities use traffic cameras to measure how busy roads are. Detection models '
+                "struggle most in rain, heavy traffic and darkness, which is exactly when accurate counts matter. "
+                "A model that misses vehicles reports a road as emptier than it is. This project builds a model "
+                "that holds up better in those conditions.</p>", unsafe_allow_html=True)
+
+    st.subheader("The dataset")
+    d = st.columns(4)
+    d[0].metric("Traffic videos", "100", "60 training, 40 test", delta_color="off")
+    d[1].metric("Video frames", "140,131", "960 × 540 pixels", delta_color="off")
+    d[2].metric("Labeled vehicles", "1.27 M", "car, bus, van, others", delta_color="off")
+    d[3].metric("Conditions", "4", "sunny, cloudy, rainy, night", delta_color="off")
+    st.caption("UA-DETRAC benchmark: roadside camera video from 24 locations in Beijing and Tianjin.")
+
+    st.subheader("Why the weather matters")
+    w = st.columns(4)
+    facts = [("Sunny", "Easiest. Light traffic (5.9 vehicles per frame) and few hidden vehicles."),
+             ("Cloudy", "Crowded (14.6 vehicles per frame) with the lowest image contrast."),
+             ("Rainy", "Hardest. Most crowded (14.8 per frame), most hidden vehicles (41%), many small ones."),
+             ("Night", "Darkest, about 30 brightness levels below daytime. Vehicles show mainly as lights.")]
+    for col, (t, b) in zip(w, facts):
+        col.markdown(card(t, b), unsafe_allow_html=True)
+
+    st.subheader("Questions I set out to answer")
     st.markdown(
-        "**Dataset:** UA-DETRAC, 100 traffic videos (140,131 frames, 1.27 million labeled vehicles) recorded in "
-        "Beijing and Tianjin in sunny, cloudy, rainy and night conditions.\n\n"
-        "**Standard model (baseline):** YOLO26 small, fine-tuned the usual way.\n\n"
-        "**Condition-aware model (mine):** the same YOLO26 small, fine-tuned so that every condition and rare vehicle type gets "
-        "a fair share of training, with condition-specific augmentation (synthetic rain and blur, synthetic low "
-        "light, more small vehicles) and a second training stage on the weakest condition.\n\n"
-        "**Result:** 79.94 against 78.90 average precision on the full test set, fewer missed small vehicles in "
-        "every condition and a lower counting error, with less total training than the standard model.\n\n"
-        "CS279 capstone project, UC Riverside, by Avasarala Lakshmi Vineesha."
+        "1. **How accurate are detection and counting in each condition?** Accuracy ranges from 89.5 AP in sunny "
+        "scenes to 70.8 in rain.\n"
+        "2. **What makes some conditions harder?** Crowding, hidden vehicles and small vehicles in rain, "
+        "and darkness at night.\n"
+        "3. **Can a condition-aware method beat standard fine-tuning?** Yes: 79.94 against 78.90 AP, with fewer "
+        "missed small vehicles and lower counting error in every condition."
     )
+
+    st.divider()
+    st.markdown("**Avasarala Lakshmi Vineesha** · M.S. Computational Data Science, UC Riverside · CS279 Capstone, "
+                "Fall 2026")
+    if REPO_URL:
+        st.markdown(f"[Code and full report on GitHub]({REPO_URL})")
+    st.caption("Built with Python, PyTorch, Ultralytics YOLO26, OpenCV and Streamlit.")
+
+
+# ---------- Navigation ----------
+nav = st.navigation([
+    st.Page(demo_page, title="Live Demo", icon=":material/directions_car:", default=True, url_path="demo"),
+    st.Page(results_page, title="Results", icon=":material/insights:", url_path="results"),
+    st.Page(method_page, title="How It Works", icon=":material/settings_suggest:", url_path="method"),
+    st.Page(about_page, title="About", icon=":material/info:", url_path="about"),
+], position="top")
+nav.run()
