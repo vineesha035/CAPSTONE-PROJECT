@@ -14,8 +14,9 @@ from ultralytics import YOLO
 
 ROOT = Path(__file__).parent
 MODELS = {
-    "YOLO26 baseline": (ROOT / "models" / "baseline.pt", 0.65, "Standard fine-tuning"),
-    "Proposed model": (ROOT / "models" / "proposed.pt", 0.60, "Condition-aware fine-tuning"),
+    "Standard model (baseline)": (ROOT / "models" / "baseline.pt", 0.65, "YOLO26 fine-tuned the usual way"),
+    "Condition-aware model (mine)": (ROOT / "models" / "proposed.pt", 0.60,
+                                     "YOLO26 fine-tuned with my condition-aware method"),
 }
 NAMES = ["Car", "Bus", "Van", "Others"]
 COLORS = [(46, 204, 113), (255, 159, 28), (52, 152, 219), (155, 89, 182)]  # RGB per type
@@ -87,16 +88,50 @@ def set_choice(value):
 
 
 # ---------- Header ----------
-st.title("Condition-Aware Vehicle Detection")
-st.markdown('<p class="subtitle">Counting vehicles from traffic cameras in sun, clouds, rain and at night. '
-            "Compare a standard YOLO26 model with my condition-aware model on any traffic image.</p>",
+st.title("Counting Traffic in Any Weather")
+st.markdown('<p class="subtitle">Condition-aware vehicle detection from roadside traffic cameras</p>',
             unsafe_allow_html=True)
 
+st.markdown(
+    "Traffic cameras can count vehicles automatically, which tells cities how busy a road is. "
+    "But detection models get worse exactly when it matters most: **in rain, in heavy traffic and at night**, "
+    "where vehicles are small, blurred, hidden behind each other or hard to see. A model that misses vehicles "
+    "reports a road as emptier than it is.\n\n"
+    "**My goal:** train a model that stays accurate in these hard conditions. I fine-tuned the same detector "
+    "(YOLO26) in two ways, the standard way and with my **condition-aware method**, which gives rainy, night "
+    "and rare-vehicle images a fair share of training and adds simulated rain, blur and darkness. "
+    "Both models were trained and tested on the same 100 real traffic videos (UA-DETRAC)."
+)
+
+left, right = st.columns([1, 1], gap="large")
+with left:
+    st.markdown("#### What this app does")
+    st.markdown(
+        "1. **Pick a traffic image** below, or upload your own.\n"
+        "2. **Both models look for every vehicle** in it, side by side.\n"
+        "3. **For each model you see** the vehicles it found (boxes colored by type), the total count, "
+        "the traffic density level (low, medium or high), and whether the scene is day or night."
+    )
+with right:
+    st.markdown("#### What I found, on 56,340 test frames")
+    st.markdown(
+        "- **More vehicles detected correctly:** 79.94 against 78.90 average precision, "
+        "better in all four conditions, with the largest gains in cloudy and rainy scenes.\n"
+        "- **Fewer missed small, distant vehicles:** 3 to 7 percentage points fewer in every condition "
+        "(in rain, 54.5% missed instead of 61.6%).\n"
+        "- **More accurate counts:** off by 2.23 vehicles per frame instead of 2.51 (in rain, 3.86 instead of 4.55).\n"
+        "- **Still hard:** night scenes, and telling vans from cars."
+    )
+
 m1, m2, m3, m4 = st.columns(4)
-m1.metric("Detection accuracy (test AP)", "79.94", "+1.04 vs baseline")
-m2.metric("Counting error per frame", "2.23 vehicles", "-0.28 vs baseline", delta_color="inverse")
-m3.metric("Small vehicles missed in rain", "54.5%", "-7.1 pts vs baseline", delta_color="inverse")
-m4.metric("Evaluated on", "56,340 frames", "40 test videos", delta_color="off")
+m1.metric("Detection accuracy (AP)", "79.94", "+1.04 vs standard model",
+          help="Average precision at IoU 0.7, the UA-DETRAC benchmark score. Higher is better.")
+m2.metric("Counting error", "2.23 vehicles", "-0.28 vs standard model", delta_color="inverse",
+          help="Average difference between counted and true vehicles per frame. Lower is better.")
+m3.metric("Small vehicles missed in rain", "54.5%", "-7.1 points vs standard model", delta_color="inverse",
+          help="Share of vehicles under 50 pixels that the model did not find. Lower is better.")
+m4.metric("Published YOLOv3 result", "76.17 AP", "both of my models score higher", delta_color="off",
+          help="Score of YOLOv3 on the same benchmark, from the UA-DETRAC paper.")
 
 st.divider()
 
@@ -127,7 +162,7 @@ with st.sidebar:
     st.header("Advanced settings")
     tuned = st.checkbox("Use each model's tuned threshold", value=True,
                         help="Chosen on validation data to give the lowest counting error: "
-                             "0.65 for the baseline, 0.60 for the proposed model.")
+                             "0.65 for the standard model, 0.60 for the condition-aware model.")
     manual = st.slider("Confidence threshold", 0.05, 0.95, 0.50, 0.05, disabled=tuned,
                        help="Lower shows more detections, including uncertain ones.")
     st.markdown("**Vehicle colors**")
@@ -176,9 +211,9 @@ b_total, p_total = (sum(results[n]) for n in MODELS)
 if p_total == b_total:
     st.success(f"Both models count {p_total} vehicles in this image.")
 else:
-    more = "proposed model" if p_total > b_total else "baseline"
+    more = "condition-aware model" if p_total > b_total else "standard model"
     st.info(f"The {more} finds {abs(p_total - b_total)} more vehicle(s) in this image "
-            f"({b_total} for the baseline, {p_total} for the proposed model).")
+            f"({b_total} for the standard model, {p_total} for the condition-aware model).")
 
 with st.expander("How to read these results"):
     st.markdown(
@@ -194,11 +229,11 @@ with st.expander("About this project"):
     st.markdown(
         "**Dataset:** UA-DETRAC, 100 traffic videos (140,131 frames, 1.27 million labeled vehicles) recorded in "
         "Beijing and Tianjin in sunny, cloudy, rainy and night conditions.\n\n"
-        "**Baseline:** YOLO26 small, fine-tuned the standard way.\n\n"
-        "**Proposed model:** the same YOLO26 small, fine-tuned so that every condition and rare vehicle type gets "
+        "**Standard model (baseline):** YOLO26 small, fine-tuned the usual way.\n\n"
+        "**Condition-aware model (mine):** the same YOLO26 small, fine-tuned so that every condition and rare vehicle type gets "
         "a fair share of training, with condition-specific augmentation (synthetic rain and blur, synthetic low "
         "light, more small vehicles) and a second training stage on the weakest condition.\n\n"
         "**Result:** 79.94 against 78.90 average precision on the full test set, fewer missed small vehicles in "
-        "every condition and a lower counting error, with less total training than the baseline.\n\n"
+        "every condition and a lower counting error, with less total training than the standard model.\n\n"
         "CS279 capstone project, UC Riverside, by Avasarala Lakshmi Vineesha."
     )
