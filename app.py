@@ -1,4 +1,4 @@
-"""Counting Traffic in Any Weather: condition-aware vehicle detection demo.
+"""Every Car Counts, Rain or Shine: condition-aware vehicle detection demo.
 
 Pages: Live Demo, Results, How It Works, About.
 Run locally with:  streamlit run app.py
@@ -30,7 +30,7 @@ NIGHT_T = 108  # mean-brightness threshold chosen on training frames (97.4% test
 EXAMPLES = {n: ROOT / "examples" / f"{n.lower()}.jpg" for n in ["Sunny", "Cloudy", "Rainy", "Night"]}
 CONDS = ["Sunny", "Cloudy", "Rainy", "Night"]
 
-st.set_page_config(page_title="Counting Traffic in Any Weather", layout="wide")
+st.set_page_config(page_title="Every Car Counts, Rain or Shine", layout="wide")
 st.markdown("""
 <style>
 .block-container {padding-top: 3.5rem; max-width: 1250px;}
@@ -131,7 +131,8 @@ def grouped_bars(df, y_title, lower_better=False, domain=None):
 
 # ---------- Page: Live Demo ----------
 def demo_page():
-    st.title("Counting Traffic in Any Weather")
+    st.title("Every Car Counts, Rain or Shine")
+    st.markdown('<p class="muted" style="margin-top:-0.8rem;font-size:1.05rem">Teaching traffic cameras to keep counting in rain, crowds and darkness</p>', unsafe_allow_html=True)
     st.markdown('<p class="lead">Pick a traffic camera image. Two versions of the same detector find every '
                 "vehicle side by side: the <b>standard model</b> and my <b>condition-aware model</b>, trained to "
                 "stay accurate in rain, heavy traffic and at night.</p>", unsafe_allow_html=True)
