@@ -1,10 +1,10 @@
+streamlit>=1.38
 ultralytics>=8.4
-torch
-opencv-python
+opencv-python-headless
 numpy
 pandas
+pillow
 pyarrow
 scipy
 matplotlib
 tqdm
-kaggle
