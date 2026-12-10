@@ -14,8 +14,7 @@ from PIL import Image
 from ultralytics import YOLO
 
 ROOT = Path(__file__).parent
-REPO_URL = ""  # paste your GitHub repository link here, e.g. "https://github.com/<user>/capstone-project"
-
+REPO_URL = "https://github.com/vineesha035/CAPSTONE-PROJECT"
 STD, CA = "Standard model", "Condition-aware model"
 MODELS = {
     STD: (ROOT / "models" / "baseline.pt", 0.65, "Trained the usual way, on the footage as it was recorded"),
