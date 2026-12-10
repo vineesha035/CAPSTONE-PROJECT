@@ -1,9 +1,0 @@
-split,condition,videos,median_mean,median_cv,max_count
-train,sunny,15,8.86,0.31,20
-train,cloudy,19,6.22,0.32,26
-train,rainy,10,6.2,0.33,22
-train,night,16,4.19,0.49,14
-test,sunny,8,4.76,0.51,20
-test,cloudy,11,12.59,0.34,41
-test,rainy,9,14.89,0.3,33
-test,night,12,7.79,0.34,21
