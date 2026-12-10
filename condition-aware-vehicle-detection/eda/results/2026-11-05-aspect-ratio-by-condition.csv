@@ -1,9 +1,0 @@
-split,condition,10%,50%,90%
-train,sunny,0.88,1.15,1.86
-train,cloudy,1.01,1.37,2.29
-train,rainy,1.07,1.69,2.22
-train,night,0.98,1.55,2.16
-test,sunny,0.97,1.31,1.99
-test,cloudy,0.95,1.43,2.19
-test,rainy,1.25,1.99,2.66
-test,night,1.01,1.78,2.75
