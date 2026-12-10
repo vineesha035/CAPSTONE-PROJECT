@@ -1,7 +1,0 @@
-split,test,test,test,test,train,train,train,train
-condition,cloudy,night,rainy,sunny,cloudy,night,rainy,sunny
-vehicle_type,,,,,,,,
-car,159102,126033,143921,60829,199135,84688,81409,104021
-bus,13123,17721,19778,7157,7920,7084,4437,7865
-van,12231,2373,16304,3746,24201,5239,12130,10796
-others,2619,1999,11417,0,958,775,666,751
