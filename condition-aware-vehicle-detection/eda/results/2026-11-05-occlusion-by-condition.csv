@@ -1,9 +1,0 @@
-split,condition,none,partial,heavy
-train,sunny,80.66,15.65,3.69
-train,cloudy,78.19,12.66,9.15
-train,rainy,59.89,27.24,12.87
-train,night,73.42,17.91,8.67
-test,sunny,75.29,20.74,3.97
-test,cloudy,66.55,29.66,3.79
-test,rainy,59.32,30.87,9.81
-test,night,66.32,25.21,8.47
